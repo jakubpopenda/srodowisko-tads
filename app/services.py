@@ -1,5 +1,9 @@
 import csv
 import io
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from .extensions import db
+from .models import Raport, Zamowienie
 def wczytaj_zamowienia(sciezka):
     with open(sciezka, mode='r', encoding='utf-8') as plik:
         return list(csv.DictReader(plik))
@@ -54,3 +58,27 @@ def wczytaj_zbior(strumien):
     if brakujace:
         raise ValueError(f"brak kolumn: {', '.join(brakujace)}")
     return sum(1 for _ in czytnik)
+WYMAGANE_KOLUMNY = {"data", "region", "przychod", "koszt"}
+
+
+def wczytaj_zbior(strumien):
+    tekst = strumien.read().decode("utf-8")
+    odczyt = csv.DictReader(io.StringIO(tekst))
+    brak = WYMAGANE_KOLUMNY - set(odczyt.fieldnames or [])
+    if brak:
+        raise ValueError("brak kolumn: " + ", ".join(sorted(brak)))
+    numer = 1
+    try:
+        for numer, w in enumerate(odczyt, start=2):
+            zamowienie = Zamowienie(
+                data=date.fromisoformat(w["data"].strip()),
+                region=w["region"].strip(),
+                przychod=Decimal(w["przychod"].strip()),
+                koszt=Decimal(w["koszt"].strip()),
+            )
+            db.session.add(zamowienie)
+        db.session.commit()
+    except (ValueError, InvalidOperation, TypeError, AttributeError) as blad:
+        db.session.rollback()
+        raise ValueError(f"wiersz {numer}: niepoprawna data lub liczba") from blad
+    return numer - 1

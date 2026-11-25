@@ -4,32 +4,71 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from .extensions import db
 from .models import Raport, Zamowienie
-def wczytaj_zamowienia(sciezka):
-    with open(sciezka, mode='r', encoding='utf-8') as plik:
-        return list(csv.DictReader(plik))
+from sqlalchemy import func
 
-def dostepne_regiony(sciezka):
-    zamowienia = wczytaj_zamowienia(sciezka)
-    return sorted(list(set(wiersz['region'] for wiersz in zamowienia)))
+def dostepne_regiony():
+    zapytanie = db.select(Zamowienie.region).distinct().order_by(Zamowienie.region)
+    return list(db.session.scalars(zapytanie))
 
-def policz_wskazniki(sciezka, region=None, rok=None):
-    wiersze = wczytaj_zamowienia(sciezka)  # lub Twoja dotychczasowa funkcja odczytu CSV
+
+def _zawez(zapytanie, region, rok):
     if region:
-        wiersze = [z for z in wiersze if z["region"] == region]
-    if rok is not None:
-        wiersze = [z for z in wiersze if z["data"].startswith(str(rok))]
+        zapytanie = zapytanie.where(Zamowienie.region == region)
+    if rok:
+        zapytanie = zapytanie.where(
+            Zamowienie.data >= date(rok, 1, 1),
+            Zamowienie.data < date(rok + 1, 1, 1),
+        )
+    return zapytanie
 
-    przychod = sum(float(z["przychod"]) for z in wiersze)
-    koszt = sum(float(z["koszt"]) for z in wiersze)
-    marza = round((przychod - koszt) / przychod, 4) if przychod else 0.0
 
+def policz_wskazniki(region=None, rok=None):
+    zapytanie = _zawez(
+        db.select(
+            func.count().label("liczba_zamowien"),
+            func.coalesce(func.sum(Zamowienie.przychod), 0).label("przychod"),
+            func.coalesce(func.sum(Zamowienie.koszt), 0).label("koszt"),
+        ),
+        region,
+        rok,
+    )
+    wiersz = db.session.execute(zapytanie).one()
+    przychod = Decimal(str(wiersz.przychod)).quantize(Decimal("0.01"))
+    koszt = Decimal(str(wiersz.koszt)).quantize(Decimal("0.01"))
+    marza = ((przychod - koszt) / przychod).quantize(Decimal("0.0001")) if przychod else Decimal("0")
     return {
         "region": region or "wszystkie",
+        "liczba_zamowien": wiersz.liczba_zamowien,
         "przychod": przychod,
         "koszt": koszt,
         "marza": marza,
-        "liczba_zamowien": len(wiersze),
     }
+
+
+def zestawienie_regionow():
+    zapytanie = (
+        db.select(
+            Zamowienie.region,
+            func.count().label("liczba_zamowien"),
+            func.coalesce(func.sum(Zamowienie.przychod), 0).label("przychod"),
+            func.coalesce(func.sum(Zamowienie.koszt), 0).label("koszt"),
+        )
+        .group_by(Zamowienie.region)
+        .order_by(Zamowienie.region)
+    )
+    wynik = []
+    for w in db.session.execute(zapytanie):
+        przychod = Decimal(str(w.przychod)).quantize(Decimal("0.01"))
+        koszt = Decimal(str(w.koszt)).quantize(Decimal("0.01"))
+        marza = ((przychod - koszt) / przychod).quantize(Decimal("0.0001")) if przychod else Decimal("0")
+        wynik.append({
+            "region": w.region,
+            "liczba_zamowien": w.liczba_zamowien,
+            "przychod": przychod,
+            "koszt": koszt,
+            "marza": marza,
+        })
+    return wynik
 RAPORTY = []
 _RAPORTY = []
 
@@ -44,10 +83,6 @@ def raporty_roku(rok):
 
 def wykaz_raportow():
     return list(_RAPORTY)
-
-def zestawienie_regionow(sciezka):
-    regiony = dostepne_regiony(sciezka)
-    return [policz_wskazniki(sciezka, r) for r in sorted(regiony)]
 
 def wczytaj_zbior(strumien):
     tekst = strumien.read().decode("utf-8")

@@ -1,6 +1,9 @@
 <nav>
-<a href="{{ url_for('panel.kpi') }}">Panel</a>
-{% for kod in regiony %}
-<a href="{{ url_for('panel.region', kod=kod) }}"{% if kod in ((request.view_args or {}).get('kod'), request.args.get('region')) %} class="aktywna"{% endif %}>{{ kod }}</a>
-{% endfor %}
+  <a href="{{ url_for('panel.index') }}"{% if request.endpoint == 'panel.index' %} class="aktywna"{% endif %}>Start</a>
+  <a href="{{ url_for('panel.kpi') }}"{% if request.endpoint == 'panel.kpi' and not request.args.get('region') %} class="aktywna"{% endif %}>Panel</a>
+  {% for kod in regiony %}
+  <a href="{{ url_for('panel.region', kod=kod) }}"{% if kod in ((request.view_args or {}).get('kod'), request.args.get('region')) %} class="aktywna"{% endif %}>{{ kod }}</a>
+  {% endfor %}
+  <a href="{{ url_for('panel.nowy_raport') }}"{% if request.endpoint == 'panel.nowy_raport' %} class="aktywna"{% endif %}>Nowy raport</a>
+  <a href="{{ url_for('panel.wczytaj') }}"{% if request.endpoint == 'panel.wczytaj' %} class="aktywna"{% endif %}>Wczytanie zbioru</a>
 </nav>

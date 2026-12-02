@@ -1,4 +1,4 @@
-from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import login_required, login_user, logout_user
 from werkzeug.security import check_password_hash, generate_password_hash
 from .extensions import db, login_manager
@@ -16,6 +16,15 @@ def wczytaj_uzytkownika(id_uzytkownika):
         return db.session.get(Uzytkownik, int(id_uzytkownika))
     except (ValueError, TypeError):
         return None
+
+
+@login_manager.unauthorized_handler
+def brak_uwierzytelnienia():
+    if request.path.startswith("/api"):
+        return jsonify(blad="Wymagane uwierzytelnienie", kod=401), 401
+    flash(login_manager.login_message, login_manager.login_message_category)
+    nastepny = request.full_path if request.query_string else request.path
+    return redirect(url_for("auth.logowanie", next=nastepny))
 
 
 def adres_powrotu():

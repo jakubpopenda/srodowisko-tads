@@ -1,11 +1,14 @@
 from datetime import date
 from flask import Blueprint, request, abort, current_app, redirect, url_for, render_template, flash
+from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
+from .decorators import rola_wymagana
 from .forms import FiltrForm, RaportForm, ZbiorForm
 from .services import (
     policz_wskazniki,
     dostepne_regiony,
     raporty_roku,
+    raport_dostepny,
     zapisz_raport,
     zestawienie_regionow,
     wykaz_raportow,
@@ -23,6 +26,7 @@ def index():
 
 
 @panel_bp.get("/kpi")
+@login_required
 def kpi():
     regiony = dostepne_regiony()
 
@@ -49,6 +53,7 @@ def kpi():
 
 
 @panel_bp.get("/regiony/<region:kod>")
+@login_required
 def region(kod):
     regiony = dostepne_regiony()
 
@@ -66,12 +71,23 @@ def region(kod):
 
 @panel_bp.get("/raporty/", defaults={"rok": ROK_DOMYSLNY})
 @panel_bp.get("/raporty/<int(min=2020, max=2030):rok>")
+@login_required
 def raport(rok):
     raporty = raporty_roku(rok)
     return render_template("report.html", rok=rok, zapisane=raporty)
 
 
+@panel_bp.get("/raporty/<int:id_raportu>/szczegoly")
+@login_required
+def szczegoly_raportu(id_raportu):
+    raport = raport_dostepny(id_raportu, current_user)
+    if raport is None:
+        abort(404)
+    return render_template("report_details.html", raport=raport)
+
+
 @panel_bp.route("/raporty/nowy", methods=["GET", "POST"])
+@rola_wymagana("analityk", "kierownik")
 def nowy_raport():
     istniejace = {(r.rok, r.region) for r in wykaz_raportow()}
     formularz = RaportForm(istniejace=istniejace)
@@ -83,6 +99,7 @@ def nowy_raport():
             formularz.region.data,
             formularz.uwagi.data or "",
             formularz.szczegoly.data,
+            autor_id=current_user.id,
         )
         if raport:
             flash(f"Raport za rok {formularz.rok.data} zapisany", "sukces")
@@ -92,7 +109,9 @@ def nowy_raport():
     status = 422 if formularz.errors else 200
     return render_template("new_report.html", formularz=formularz), status
 
+
 @panel_bp.route("/wczytaj", methods=["GET", "POST"])
+@rola_wymagana("kierownik")
 def wczytaj():
     formularz = ZbiorForm()
     if formularz.validate_on_submit():

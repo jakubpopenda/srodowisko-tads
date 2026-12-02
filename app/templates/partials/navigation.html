@@ -4,16 +4,20 @@
   {% for kod in regiony %}
   <a href="{{ url_for('panel.region', kod=kod) }}"{% if kod in ((request.view_args or {}).get('kod'), request.args.get('region')) %} class="aktywna"{% endif %}>{{ kod }}</a>
   {% endfor %}
-  <a href="{{ url_for('panel.nowy_raport') }}"{% if request.endpoint == 'panel.nowy_raport' %} class="aktywna"{% endif %}>Nowy raport</a>
-  <a href="{{ url_for('panel.wczytaj') }}"{% if request.endpoint == 'panel.wczytaj' %} class="aktywna"{% endif %}>Wczytanie zbioru</a>
 
   {% if current_user.is_authenticated %}
-  <span>{{ current_user.login }} ({{ current_user.rola }})</span>
-  <form method="post" action="{{ url_for('auth.wylogowanie') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit">Wyloguj</button>
-  </form>
+    {% if current_user.ma_role("analityk", "kierownik") %}
+    <a href="{{ url_for('panel.nowy_raport') }}"{% if request.endpoint == 'panel.nowy_raport' %} class="aktywna"{% endif %}>Nowy raport</a>
+    {% endif %}
+    {% if current_user.ma_role("kierownik") %}
+    <a href="{{ url_for('panel.wczytaj') }}"{% if request.endpoint == 'panel.wczytaj' %} class="aktywna"{% endif %}>Wczytanie zbioru</a>
+    {% endif %}
+    <span>{{ current_user.login }} ({{ current_user.rola }})</span>
+    <form method="post" action="{{ url_for('auth.wylogowanie') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Wyloguj</button>
+    </form>
   {% else %}
-  <a href="{{ url_for('auth.logowanie') }}">Zaloguj</a>
+    <a href="{{ url_for('auth.logowanie') }}">Zaloguj</a>
   {% endif %}
 </nav>

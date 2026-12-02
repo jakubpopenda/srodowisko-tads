@@ -2,10 +2,36 @@ import csv
 import io
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from .extensions import db
-from .models import Raport, Zamowienie
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
+from .extensions import db
+from .models import Raport, Zamowienie
+
+WYMAGANE_KOLUMNY = {"data", "region", "przychod", "koszt"}
+
+
+def wczytaj_zbior(strumien):
+    tekst = strumien.read().decode("utf-8")
+    odczyt = csv.DictReader(io.StringIO(tekst))
+    brak = WYMAGANE_KOLUMNY - set(odczyt.fieldnames or [])
+    if brak:
+        raise ValueError("brak kolumn: " + ", ".join(sorted(brak)))
+    numer = 1
+    try:
+        for numer, w in enumerate(odczyt, start=2):
+            zamowienie = Zamowienie(
+                data=date.fromisoformat(w["data"].strip()),
+                region=w["region"].strip(),
+                przychod=Decimal(w["przychod"].strip()),
+                koszt=Decimal(w["koszt"].strip()),
+            )
+            db.session.add(zamowienie)
+        db.session.commit()
+    except (ValueError, InvalidOperation, TypeError, AttributeError) as blad:
+        db.session.rollback()
+        raise ValueError(f"wiersz {numer}: niepoprawna data lub liczba") from blad
+    return numer - 1
+
 
 def dostepne_regiony():
     zapytanie = db.select(Zamowienie.region).distinct().order_by(Zamowienie.region)
@@ -70,10 +96,16 @@ def zestawienie_regionow():
             "marza": marza,
         })
     return wynik
-RAPORTY = []
 
-def zapisz_raport(rok, region, uwagi="", szczegoly=False):
-    raport = Raport(rok=rok, region=region, uwagi=uwagi, szczegoly=szczegoly)
+
+def zapisz_raport(rok, region, uwagi="", szczegoly=False, autor_id=None):
+    raport = Raport(
+        rok=rok,
+        region=region,
+        uwagi=uwagi,
+        szczegoly=szczegoly,
+        autor_id=autor_id,
+    )
     db.session.add(raport)
     try:
         db.session.commit()
@@ -95,36 +127,9 @@ def raporty_roku(rok):
         for r in db.session.scalars(zapytanie)
     ]
 
-def wczytaj_zbior(strumien):
-    tekst = strumien.read().decode("utf-8")
-    czytnik = csv.DictReader(io.StringIO(tekst))
-    naglowek = set(czytnik.fieldnames or [])
-    wymagane = {"data", "region", "przychod", "koszt"}
-    brakujace = sorted(wymagane - naglowek)
-    if brakujace:
-        raise ValueError(f"brak kolumn: {', '.join(brakujace)}")
-    return sum(1 for _ in czytnik)
-WYMAGANE_KOLUMNY = {"data", "region", "przychod", "koszt"}
 
-
-def wczytaj_zbior(strumien):
-    tekst = strumien.read().decode("utf-8")
-    odczyt = csv.DictReader(io.StringIO(tekst))
-    brak = WYMAGANE_KOLUMNY - set(odczyt.fieldnames or [])
-    if brak:
-        raise ValueError("brak kolumn: " + ", ".join(sorted(brak)))
-    numer = 1
-    try:
-        for numer, w in enumerate(odczyt, start=2):
-            zamowienie = Zamowienie(
-                data=date.fromisoformat(w["data"].strip()),
-                region=w["region"].strip(),
-                przychod=Decimal(w["przychod"].strip()),
-                koszt=Decimal(w["koszt"].strip()),
-            )
-            db.session.add(zamowienie)
-        db.session.commit()
-    except (ValueError, InvalidOperation, TypeError, AttributeError) as blad:
-        db.session.rollback()
-        raise ValueError(f"wiersz {numer}: niepoprawna data lub liczba") from blad
-    return numer - 1
+def raport_dostepny(id_raportu, uzytkownik):
+    zapytanie = db.select(Raport).where(Raport.id == id_raportu)
+    if not uzytkownik.ma_role("kierownik"):
+        zapytanie = zapytanie.where(Raport.autor_id == uzytkownik.id)
+    return db.session.scalar(zapytanie)

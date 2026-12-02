@@ -10,4 +10,9 @@ class Base(DeclarativeBase):
 
 db = SQLAlchemy(model_class=Base)
 migrate = Migrate()
+
 login_manager = LoginManager()
+login_manager.login_view = "auth.logowanie"
+login_manager.login_message = "Zaloguj się, aby zobaczyć tę stronę"
+login_manager.login_message_category = "ostrzezenie"
+login_manager.session_protection = "strong"
